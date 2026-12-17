@@ -1,0 +1,3 @@
+[CLIENT 2] Registered on ('127.0.0.1', 15002) | known peers: 2
+[CLIENT 2] Progress 64/256 (1105 ms | peers=47, srv=17)
+[CLIENT 2] Progress 128/256 (1990 ms | peers=96, srv=32)

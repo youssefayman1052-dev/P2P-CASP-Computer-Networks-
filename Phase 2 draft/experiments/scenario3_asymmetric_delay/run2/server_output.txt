@@ -1,0 +1,13 @@
+[SERVER] P2P-CASP listening on 127.0.0.1:5000 | seed=42 | chunks=256x32B | throttle=50.0 kbps
+[SERVER] Registered Peer 1 at 127.0.0.1:15001
+[SERVER] Peer 1 VALIDATED MAP_COMPLETE (1/4)
+
+[SERVER] Shutting down...
+
+--- Server Session Summary ---
+Peers completed   : 1/4
+Chunks served     : 256
+Choked requests   : 0
+Active TX window  : 28.186 s
+Avg Outbound (App): 4.71 kbps (limit: 50.0 kbps)
+Avg Outbound (IP) : 7.32 kbps

@@ -1,0 +1,17 @@
+[CLIENT 4] Registered on ('127.0.0.1', 39368) | known peers: 4
+[CLIENT 4] Progress 64/256 (1192 ms | peers=51, srv=13)
+[CLIENT 4] Progress 128/256 (2167 ms | peers=103, srv=25)
+[CLIENT 4] Progress 192/256 (3257 ms | peers=157, srv=35)
+[CLIENT 4] 100% map assembled in 4864.2 ms! Sending MAP_COMPLETE...
+[CLIENT 4] Server VALIDATED map! Lingering 2.0s to seed peers...
+
+--- Client 4 Metrics ---
+completion_time_ms   : 4864.18
+p2p_transfer_ratio   : 0.809 (peers=207, server=49)
+duplicate_chunk_count: 0
+signaling_overhead   : 15842 B / 8192 B (1.934)
+chunks_by_sender     : {0: 49, 1: 70, 2: 60, 3: 77}
+mean_rtt_per_peer[0] : 1.38 ms (loss=16.95%)
+mean_rtt_per_peer[1] : 1.67 ms (loss=7.89%)
+mean_rtt_per_peer[2] : 2.04 ms (loss=14.29%)
+mean_rtt_per_peer[3] : 2.18 ms (loss=7.23%)

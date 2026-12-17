@@ -1,0 +1,17 @@
+[CLIENT 3] Registered on ('127.0.0.1', 60346) | known peers: 3
+[CLIENT 3] Progress 64/256 (1050 ms | peers=51, srv=13)
+[CLIENT 3] Progress 128/256 (2159 ms | peers=93, srv=35)
+[CLIENT 3] Progress 192/256 (3151 ms | peers=136, srv=56)
+[CLIENT 3] 100% map assembled in 4592.6 ms! Sending MAP_COMPLETE...
+[CLIENT 3] Server VALIDATED map! Lingering 2.0s to seed peers...
+
+--- Client 3 Metrics ---
+completion_time_ms   : 4592.62
+p2p_transfer_ratio   : 0.750 (peers=192, server=64)
+duplicate_chunk_count: 0
+signaling_overhead   : 15396 B / 8192 B (1.879)
+chunks_by_sender     : {0: 64, 1: 71, 2: 52, 4: 69}
+mean_rtt_per_peer[0] : 0.99 ms (loss=11.11%)
+mean_rtt_per_peer[1] : 1.61 ms (loss=7.79%)
+mean_rtt_per_peer[2] : 1.71 ms (loss=7.14%)
+mean_rtt_per_peer[4] : 1.29 ms (loss=10.39%)
