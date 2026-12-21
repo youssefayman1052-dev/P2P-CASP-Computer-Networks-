@@ -77,8 +77,8 @@ def parse_client_log(path):
         "completion_time_ms": None,
         "p2p_transfer_ratio": None,
         "duplicate_chunk_count": None,
-        "signaling_tx_bytes": None,
-        "signaling_rx_bytes": None,
+        "signaling_bytes": None,
+        "chunk_data_bytes": None,
         "signaling_overhead_ratio": None,
         "mean_rtt_per_peer_ms": None,
         "mean_peer_loss_pct": None,
@@ -100,14 +100,16 @@ def parse_client_log(path):
 
     match = PATTERNS["signaling"].search(text)
     if match:
-        result["signaling_tx_bytes"] = float(match.group(1))
-        result["signaling_rx_bytes"] = float(match.group(2))
+        result["signaling_bytes"] = float(match.group(1))
+        result["chunk_data_bytes"] = float(match.group(2))
         result["signaling_overhead_ratio"] = float(match.group(3))
 
     rtt_values = []
     loss_values = []
 
     for match in PATTERNS["rtt"].finditer(text):
+        if int(match.group(1)) == 0:
+            continue  # The tracker is not a peer.
         rtt_values.append(float(match.group(2)))
         loss_values.append(float(match.group(3)))
 
@@ -115,7 +117,7 @@ def parse_client_log(path):
         result["mean_rtt_per_peer_ms"] = statistics.mean(rtt_values)
         result["mean_peer_loss_pct"] = statistics.mean(loss_values)
         result["rtt_peer_count"] = len(rtt_values)
-        result["chunks_by_sender"] = parse_chunks_by_sender(text)
+    result["chunks_by_sender"] = parse_chunks_by_sender(text)
 
     return result
 
@@ -194,7 +196,7 @@ def write_csv(path, rows, fieldnames):
         writer = csv.DictWriter(
             file,
             fieldnames=fieldnames,
-            extrasaction="ignore",
+            extrasaction="ignore", lineterminator="\n",
         )
         writer.writeheader()
         writer.writerows(rows)
@@ -334,8 +336,8 @@ def analyze():
         "completion_time_ms",
         "p2p_transfer_ratio",
         "duplicate_chunk_count",
-        "signaling_tx_bytes",
-        "signaling_rx_bytes",
+        "signaling_bytes",
+        "chunk_data_bytes",
         "signaling_overhead_ratio",
         "mean_rtt_per_peer_ms",
         "mean_peer_loss_pct",
@@ -481,6 +483,8 @@ def analyze():
     print("  analysis/run_metrics.csv")
     print("  analysis/summary_statistics.csv")
 
+    if problems:
+        raise ValueError("Incomplete selected runs")
     return run_rows, summary_rows
 
 
