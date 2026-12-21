@@ -77,10 +77,12 @@ class TokenBucket:
             return True
         return False
 
-    def force_consume(self, num_bytes: int) -> None:
-        """Debit bytes for high-priority control packets without blocking them."""
-        self._refill()
-        self.tokens = max(-self.capacity, self.tokens - num_bytes)
+    def wait_consume(self, num_bytes: int) -> None:
+        """Pace control packets too, without dropping registration or validation."""
+        if num_bytes > self.capacity or self.rate_bytes_per_sec <= 0:
+            raise ValueError("Packet or rate outside token bucket limits")
+        while not self.try_consume(num_bytes):
+            time.sleep((num_bytes - self.tokens) / self.rate_bytes_per_sec)
 
 
 class PacketCSVLogger:
@@ -228,7 +230,7 @@ class CASPServer:
             if not self.bucket.try_consume(billed_bytes):
                 return False
         else:
-            self.bucket.force_consume(billed_bytes)
+            self.bucket.wait_consume(billed_bytes)
 
         self.sock.sendto(wire, addr)
         now = time.monotonic()
