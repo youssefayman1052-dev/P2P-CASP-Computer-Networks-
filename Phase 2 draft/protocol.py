@@ -107,6 +107,8 @@ def pack_packet(
 
 def unpack_packet(datagram: bytes) -> Packet:
     """Validate and deserialize a received UDP datagram into a Packet."""
+    if len(datagram) > MAX_PACKET_SIZE:
+        raise ProtocolError("Datagram exceeds the application MTU.")
     if len(datagram) < HEADER_SIZE:
         raise ProtocolError(f"Truncated datagram: {len(datagram)} bytes.")
 
@@ -234,7 +236,10 @@ def encode_chunk_req(chunk_id: int) -> bytes:
 def decode_chunk_req(payload: bytes) -> int:
     if len(payload) != 2:
         raise ProtocolError("Invalid CHUNK_REQ payload length.")
-    return struct.unpack("!H", payload)[0]
+    cid = struct.unpack("!H", payload)[0]
+    if cid >= TOTAL_CHUNKS:
+        raise ProtocolError("Chunk ID outside map.")
+    return cid
 
 
 def chunk_digest(data: bytes) -> bytes:
@@ -269,9 +274,9 @@ def encode_chunk_data(chunk_id: int, data: bytes) -> bytes:
 
 def decode_chunk_data(payload: bytes) -> Tuple[int, bytes, bytes]:
     min_len = 2 + CHUNK_HASH_SIZE
-    if len(payload) < min_len:
-        raise ProtocolError("Truncated CHUNK_DATA payload.")
-    chunk_id = struct.unpack("!H", payload[:2])[0]
+    if len(payload) != min_len + CHUNK_SIZE:
+        raise ProtocolError("Invalid CHUNK_DATA payload length.")
+    chunk_id = decode_chunk_req(payload[:2])
     digest = payload[2 : 2 + CHUNK_HASH_SIZE]
     data = payload[2 + CHUNK_HASH_SIZE :]
     return chunk_id, digest, data
