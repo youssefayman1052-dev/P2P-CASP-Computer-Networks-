@@ -1,0 +1,30 @@
+name: Mini-RFC
+on:
+  push:
+    branches: [mohammed-shaaban-final-qa]
+    paths: [.github/workflows/mini-rfc.yml, docs/mini_rfc.py]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  document:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          pip install reportlab scapy pymupdf
+          python - <<'PY'
+          import pathlib, pymupdf
+          for f in pathlib.Path('.').rglob('*RFC*.pdf'):
+              d = pymupdf.open(f)
+              print(f, len(d))
+              for p in d:
+                  print('PAGE', p.number+1, ' '.join(p.get_text().split())[:350])
+          PY
+      - uses: actions/download-artifact@v5
+        with:
+          name: casp-linux-evidence
+          run-id: 51097267008
+          github-token: ${{ github.token }}
+          path: evidence
+      - run: find evidence -name traffic.pcap | head
