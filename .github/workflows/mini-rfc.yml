@@ -13,18 +13,32 @@ jobs:
       - uses: actions/checkout@v6
       - run: |
           pip install reportlab scapy pymupdf
-          python - <<'PY'
-          import pathlib, pymupdf
-          for f in pathlib.Path('.').rglob('*RFC*.pdf'):
-              d = pymupdf.open(f)
-              print(f, len(d))
-              for p in d:
-                  print('PAGE', p.number+1, ' '.join(p.get_text().split())[:350])
-          PY
       - uses: actions/download-artifact@v5
         with:
           name: casp-linux-evidence
           run-id: 51097267008
           github-token: ${{ github.token }}
           path: evidence
-      - run: find evidence -name traffic.pcap | head
+      - run: python docs/mini_rfc.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Mini-RFC
+          path: P2P-CASP-Mini-RFC.pdf
+  publish:
+    needs: document
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          name: Mini-RFC
+          path: docs
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- docs/P2P-CASP-Mini-RFC.pdf
+          git diff --cached --quiet && exit 0
+          git commit -m 'Publish validated P2P-CASP Mini-RFC PDF'
+          git push origin HEAD:refs/heads/mohammed-shaaban-final-qa
