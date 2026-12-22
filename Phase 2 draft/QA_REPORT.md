@@ -1,6 +1,23 @@
-# P2P-CASP QA handoff · 18 December 2026
+# P2P-CASP QA · 22 December 2026
 
-**Decision — hold final sign-off pending a Linux rerun.** Historical logs support all four completion targets. The new pacing code needs fresh transport measurements. No team branch or original experiment was changed.
+**All 20 Linux trials passed the automated checks.** Six regression tests also passed on Ubuntu 24.04. Each trial used real UDP sockets on isolated loopback with tcpdump capture.
+
+[Run summary](https://github.com/youssefayman1052-dev/P2P-CASP-Computer-Networks-/actions/runs/51097267008) · [Evidence bundle, retained for 30 days](https://github.com/youssefayman1052-dev/P2P-CASP-Computer-Networks-/actions/runs/51097267008/artifacts/17562588327)
+
+| Five trials each | Validated clients | Slowest completion | Peak server IP kbps |
+|---|---:|---:|---:|
+| Baseline | 20/20 | 4.672 s | 46.896 |
+| 5% loss | 20/20 | 5.727 s | 46.064 |
+| Delay 100 ± 20 ms | 20/20 | 7.210 s | 48.880 |
+| Churn | 15/15 survivors | 4.761 s | 46.896 |
+
+Every baseline client finished under five seconds. Peers 3 and 4 supplied 85.95–92.59% of peer transfers under delay, exceeding 75% in every trial. Client 2 was terminated after the 128-chunk marker in each churn run. Survivor completion demonstrates recovery, though the exact timeout sequence was not manually traced.
+
+The first run measured 54.064 kbps under delay. The server now reserves 10% of its configured ceiling, pacing at 45 kbps by default. Scapy checked all 20 captures for peer and server traffic, a 1,200-byte datagram payload limit and at most 6,250 server IPv4 bytes per rolling second. These measurements apply to the tested windows. Run 2 passed those checks but could not write its report. Run 3 fixed the export and repeated every trial.
+
+Use fresh/analysis in the bundle for final results and historical/ for corrected earlier plots. Keep these datasets separate. Archive the bundle before it expires. The earlier loss-run exclusions still need an explanation from the original experimenter. No trials were excluded from run 3.
+
+## Original review · 18 December 2026
 
 ## What the team had completed
 
@@ -42,5 +59,5 @@ sudo unshare --net -- "$(command -v python3)" run_qa.py /tmp/casp-qa-01
 Use a fresh destination each time. The runner creates five new runs per scenario, sequentially verifies IDs, captures UDP, triggers SIGKILL after client 2 logs 128 chunks and cleans up on exit. Client seeds are 1501 + client number + 10 × (run number − 1). Kernel impairments and scheduling can vary. Sequential registration may affect timing. Check actual kill timing in the trace.
 
 1. Verify every baseline client under 5 s, every loss map validated, delay share above 75% in each run and all three churn survivors validated. Inspect timeout and rerouting after the kill. Completion counts alone cannot verify these conditions.
-2. Review at least two captures per scenario. Filter udp.srcport == 5000 and sum IPv4 total lengths over sliding windows. Check against 6250 × elapsed seconds + 250 bytes, allowing for capture timing. Confirm the permitted burst interpretation with the TA. Historical average rates alone cannot prove a hard cap.
+2. Review at least two captures per scenario. Filter udp.srcport == 5000 and sum IPv4 total lengths over sliding windows. Check against 6250 bytes per rolling second, allowing for capture timing. Confirm the permitted burst interpretation with the TA. Historical average rates alone cannot prove a hard cap.
 3. Regenerate plots using the updated script. The local environment lacked Matplotlib. Keep historical and new outputs separate. Confirm the Phase 2 RFC covers procedures, reliability, experimental plan and two original mechanisms. Check the final RFC, report, slides and demo separately before Phase 3.
