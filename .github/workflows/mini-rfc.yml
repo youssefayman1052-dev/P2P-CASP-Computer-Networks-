@@ -1,8 +1,8 @@
-name: Mini-RFC
+name: Phase 3 reports
 on:
   push:
     branches: [mohammed-shaaban-final-qa]
-    paths: [.github/workflows/mini-rfc.yml, docs/mini_rfc.py]
+    paths: [.github/workflows/mini-rfc.yml, docs/mini_rfc.py, docs/technical_report.py]
 permissions:
   contents: read
   actions: read
@@ -20,10 +20,14 @@ jobs:
           github-token: ${{ github.token }}
           path: evidence
       - run: python docs/mini_rfc.py
+      - run: python docs/technical_report.py
       - uses: actions/upload-artifact@v6
         with:
           name: Mini-RFC
-          path: P2P-CASP-Mini-RFC.pdf
+          path: |
+            P2P-CASP-Mini-RFC.pdf
+            P2P-CASP-Technical-Report.pdf
+            trial-data.csv
   publish:
     needs: document
     permissions:
@@ -38,7 +42,7 @@ jobs:
       - run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- docs/P2P-CASP-Mini-RFC.pdf
+          git add -- docs/P2P-CASP-Mini-RFC.pdf docs/P2P-CASP-Technical-Report.pdf docs/trial-data.csv
           git diff --cached --quiet && exit 0
-          git commit -m 'Publish validated P2P-CASP Mini-RFC PDF'
+          git commit -m 'Publish Phase 3 reports and trial data'
           git push origin HEAD:refs/heads/mohammed-shaaban-final-qa
