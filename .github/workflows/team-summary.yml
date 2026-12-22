@@ -9,6 +9,9 @@ jobs:
   render:
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - run: |
           pip install reportlab pymupdf
           python - <<'PY'
@@ -69,11 +72,105 @@ jobs:
           doc=pymupdf.open(path)
           assert len(doc)==1 and len(doc[0].get_links())==5
           print('VIEW',base64.b64encode(doc[0].get_pixmap().tobytes('jpeg',jpg_quality=80)).decode())
+          from pathlib import Path
+          import re
+          parts=Path('Phase 2 draft/QA_REPORT.md').read_text(encoding='utf-8-sig').strip().split('\n\n')
+          print('sections',[(i,v[:16]) for i,v in enumerate(parts)])
+          path='P2P-CASP-QA-Report.pdf'
+          c=Canvas(path,pagesize=(595,842),invariant=True)
+          c.setTitle('P2P-CASP | Detailed quality assurance report')
+          c.setAuthor('Mohammed Shaaban')
+          def page(n,title,subtitle):
+              global y
+              if n>1:
+                  print('bottom',y)
+                  assert y>53
+                  c.showPage()
+              c.bookmarkPage(str(n))
+              c.addOutlineEntry(title,str(n))
+              text(42,799,'CSE361    /    TEAM 45                                      P2P-CASP    /    QUALITY ASSURANCE',10,True,teal)
+              c.setStrokeColor(teal)
+              c.line(42,784,553,784)
+              text(42,745,title,23,True)
+              text(42,720,subtitle,11,False,gray)
+              c.line(42,54,553,54)
+              text(42,33,'Mohammed Shaaban     /     22 December 2026',10,False,gray)
+              text(518,33,f'{n} / 3',10,True,teal)
+              y=683
+          def para(s,sz=11,lead=15):
+              global y
+              for l in simpleSplit(s.replace('−','-'),'Helvetica',sz,509):
+                  text(42,y,l,sz)
+                  y-=lead
+              y-=12
+          def heading(s):
+              global y
+              text(42,y,s,14,True,teal)
+              y-=23
+          def grid(s,widths,labels,sz):
+              global y
+              data=[labels]+[[v.strip() for v in line.strip('|').split('|')] for line in s.splitlines()[2:]]
+              for i,row in enumerate(data):
+                  lines=[simpleSplit(cell,'Helvetica-Bold' if i==0 or j==0 else 'Helvetica',sz,w-12) for j,(cell,w) in enumerate(zip(row,widths))]
+                  h=max(map(len,lines))*13+12
+                  c.setFillColor(navy if i==0 else '#E7F3F2' if i%2 else '#F3F7FA')
+                  c.rect(42,y-h+14,511,h,fill=1,stroke=0)
+                  for j,ls in enumerate(lines):
+                      for k,l in enumerate(ls): text(48+sum(widths[:j]),y-2-13*k,l,sz,i==0 or j==0,'white' if i==0 else navy)
+                  y-=h
+              y-=9
+          page(1,'Final QA results','Ain Shams University    /    Computer Networking    /    Linux validation, 22 December 2026')
+          para(parts[1].replace('**',''),12,17)
+          grid(parts[3],[145,115,120,131],['Five trials each','Validated clients','Slowest assembly','Peak IPv4 (kbit/s)'],10.5)
+          heading('Acceptance checks')
+          para(parts[4])
+          heading('Server bandwidth and repeat testing')
+          para(parts[5])
+          heading('Evidence and data selection')
+          para(parts[6])
+          for i,(label,url) in enumerate(re.findall(r'\[([^\]]+)\]\(([^)]+)\)',parts[2])):
+              x=42+135*i
+              text(x,y,label,10.5,True,teal)
+              c.linkURL(url,(x,y-4,x+ c.stringWidth(label,'Helvetica-Bold',10.5),y+12))
+          y-=28
+          para('Follow-up review found no retry flags in the five churn captures. The survivors finished, but these trials do not establish that a timeout triggered reassignment to another supplier.',10.5,14)
+          page(2,'Original review and corrections','18 December 2026    /    Historical results only. The final Linux series appears on page 1.')
+          para(parts[9])
+          grid(parts[10],[95,39,70,103,204],['Scenario','Runs','Median (ms)','Range (ms)','Evidence'],9.5)
+          para(parts[11],10.5,14)
+          heading('Issues found and changes made')
+          for item in parts[13].splitlines(): para(item.removeprefix('- '),10.5,14)
+          page(3,'Validation and reproduction','Original review notes, 18 December 2026    /    Subsequent Linux testing supersedes the local checks.')
+          heading('Initial checks and diagnostic runs')
+          para(parts[15],10.5,14)
+          para(parts[16],10.5,14)
+          heading('Reproduce the experiments')
+          para(parts[18],10.5,14)
+          c.setFillColor('#E7F3F2')
+          c.rect(42,y-40,511,58,fill=1,stroke=0)
+          for l in parts[19].splitlines()[1:-1]:
+              c.setFillColor(navy)
+              c.setFont('Courier',10)
+              c.drawString(52,y,l)
+              y-=15
+          y-=16
+          para(parts[20],10.5,14)
+          heading('Original review checklist')
+          for item in parts[21].splitlines(): para(item,10.5,14)
+          print('bottom',y)
+          assert y>53 and len(parts)==22
+          c.save()
+          doc=pymupdf.open(path)
+          assert len(doc)==3 and len(doc[0].get_links())==2
+          for pg in doc:
+              print('QAIMAGE',base64.b64encode(pg.get_pixmap(matrix=pymupdf.Matrix(.85,.85)).tobytes('jpeg',jpg_quality=80)).decode())
           PY
       - uses: actions/upload-artifact@v6
         with:
           name: summary
-          path: P2P-CASP-Team-QA.pdf
+          path: |
+            P2P-CASP-Team-QA.pdf
+            P2P-CASP-QA-Report.pdf
   publish:
     needs: render
     permissions:
@@ -88,7 +185,7 @@ jobs:
       - run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- docs/P2P-CASP-Team-QA.pdf
+          git add -- docs/P2P-CASP-Team-QA.pdf docs/P2P-CASP-QA-Report.pdf
           git diff --cached --quiet && exit 0
-          git commit -m 'Save one-page QA summary for Team 45'
+          git commit -m 'Publish detailed quality assurance report for Team 45'
           git push origin HEAD:refs/heads/mohammed-shaaban-final-qa
