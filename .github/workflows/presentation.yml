@@ -1,0 +1,140 @@
+name: Phase 3 presentation
+on:
+  push:
+    branches: [mohammed-shaaban-final-qa]
+    paths: [.github/workflows/presentation.yml, docs/presentation.mjs]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  slides:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        if: hashFiles('docs/retry.json') == ''
+        with:
+          name: casp-linux-evidence
+          run-id: 51097267008
+          github-token: ${{ github.token }}
+          path: evidence
+      - run: |
+          pip install scapy==2.6.1 pymupdf openpyxl
+          npm install --no-save --ignore-scripts pptxgenjs@4.0.1
+          python - <<'PY'
+          from scapy.all import UDP, PcapReader
+          from pathlib import Path
+          import json
+          output=Path('docs/retry.json')
+          if output.exists(): exit()
+          packets=[]
+          with PcapReader('evidence/fresh/experiments/scenario2_packet_loss/run1/traffic.pcap') as cap:
+              for n,p in enumerate(cap,1):
+                  if UDP not in p: continue
+                  u=p[UDP]
+                  d=bytes(u.payload)
+                  if d[:4]==b'KMAP' and d[5] in (6,7):
+                      packets.append((n,float(p.time),u.sport,u.dport,d[5],int.from_bytes(d[16:18],'big'),d[14]&4))
+          for b in packets:
+              if b[4]!=6 or not b[6]: continue
+              before=[a for a in packets if a[0]<b[0] and a[2]==b[2] and a[4]==6 and a[5]==b[5] and not a[6]]
+              after=[c for c in packets if c[0]>b[0] and c[2]==b[3] and c[3]==b[2] and c[4]==7 and c[5]==b[5]]
+              if not before or not after: continue
+              a,c=before[-1],after[0]
+              if not .499<b[1]-a[1]<.65 or c[1]-b[1]>.1: continue
+              events=[[str(x[0]),f'{1000*(x[1]-a[1]):.3f} ms',label,f'{x[2]} to {x[3]}'] for x,label in zip([a,b,c],['CHUNK_REQ','CHUNK_REQ (retry)','CHUNK_DATA'])]
+              output.write_text(json.dumps(dict(id=b[5],events=events),indent=2)+'\n')
+              print('Capture',b[5],events)
+              break
+          assert output.exists()
+          PY
+          node --check docs/presentation.mjs
+          node docs/presentation.mjs
+          which libreoffice || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libreoffice-impress fonts-liberation)
+          python - <<'PY'
+          import zipfile,io,openpyxl,os
+          from xml.etree import ElementTree as ET
+          path='P2P-CASP-Presentation.pptx'
+          with zipfile.ZipFile(path) as z,zipfile.ZipFile('fixed.pptx','w',zipfile.ZIP_DEFLATED) as w:
+              for name in z.namelist():
+                  data=z.read(name)
+                  if name.endswith('.xlsx'):
+                      book=openpyxl.load_workbook(io.BytesIO(data))
+                      sheet=book.active
+                      sheet['A1']='Condition' if sheet['A2'].value=='Baseline' else 'Delay trial'
+                      sheet.column_dimensions['A'].width=24
+                      sheet.column_dimensions['B'].width=45
+                      sheet['A9']='Source'
+                      sheet['B9']='Team 45, trial-data.csv, median of seconds or share34_pct divided by 100.'
+                      for row in sheet:
+                          for cell in row: cell.font=openpyxl.styles.Font(name='Arial',size=11)
+                      buf=io.BytesIO()
+                      book.save(buf)
+                      data=buf.getvalue()
+                  if name.startswith('ppt/notesSlides/notesSlide') and name.endswith('.xml'):
+                      root=ET.fromstring(data)
+                      ns='{http://schemas.openxmlformats.org/drawingml/2006/main}'
+                      for p in root.iter(ns+'p'):
+                          content=''.join(p.itertext()).strip()
+                          if content in ['Notes','Sources']:
+                              for r in p.iter(ns+'rPr'): r.set('b','1')
+                          elif len(content)>5:
+                              pr=p.find(ns+'pPr')
+                              if pr is None:
+                                  pr=ET.Element(ns+'pPr')
+                                  p.insert(0,pr)
+                              for child in list(pr):
+                                  if 'buNone' in child.tag: pr.remove(child)
+                              ET.SubElement(pr,ns+'buChar',char='•')
+                      data=ET.tostring(root,encoding='utf-8')
+                  w.writestr(name,data)
+          os.replace('fixed.pptx',path)
+          PY
+          libreoffice -env:UserInstallation=file:///tmp/lo-casp --headless --convert-to pdf P2P-CASP-Presentation.pptx
+          python - <<'PY'
+          import pymupdf,zipfile,base64
+          d=pymupdf.open('P2P-CASP-Presentation.pdf')
+          assert len(d)==10
+          with zipfile.ZipFile('P2P-CASP-Presentation.pptx') as z:
+              assert not z.testzip()
+              for p in d:
+                  n=p.number+1
+                  assert b'Sources' in z.read(f'ppt/notesSlides/notesSlide{n}.xml')
+                  assert all(0<=x and y>=0 and r<=961 and b<=541 for x,y,r,b,*_ in p.get_text('blocks'))
+                  print('Verified slide',n,p.get_text().splitlines()[0])
+                  img=p.get_pixmap(matrix=pymupdf.Matrix(.54,.54)).tobytes('jpeg',jpg_quality=67)
+                  print('PREVIEW',n,base64.b64encode(img).decode())
+          PY
+      - uses: actions/upload-artifact@v6
+        with:
+          name: slides
+          path: |
+            P2P-CASP-Presentation.pptx
+            P2P-CASP-Presentation.pdf
+            docs/retry.json
+  publish:
+    needs: slides
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: mohammed-shaaban-final-qa
+      - uses: actions/download-artifact@v5
+        with:
+          name: slides
+          path: output
+      - run: |
+          test "$(git rev-parse $GITHUB_SHA:docs/presentation.mjs)" = "$(git hash-object docs/presentation.mjs)"
+          cp output/P2P-CASP-Presentation.{pptx,pdf} docs/
+          cp output/docs/retry.json docs/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- docs/P2P-CASP-Presentation.{pptx,pdf} docs/retry.json
+          git diff --cached --quiet && exit 0
+          git commit -m 'Publish presentation and supporting packet excerpt'
+          git push origin HEAD:refs/heads/mohammed-shaaban-final-qa
