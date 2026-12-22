@@ -448,6 +448,12 @@ class CASPClient:
 
         for expired in self.chunks.expire_timed_out():
             self.selector.record_timeout(expired.target_peer_id)
+            failed = self.selector.peers.get(expired.target_peer_id)
+            if failed and failed.peer_id != SERVER_PEER_ID:
+                # Invalidate only the missed chunk until a newer advertisement arrives.
+                failed.chunks.discard(expired.chunk_id)
+                print(f"[CLIENT {self.peer_id}] Timeout chunk={expired.chunk_id} "
+                      f"peer={failed.peer_id} bitmap entry cleared", flush=True)
 
         if len(self.chunks.in_flight) >= self.max_in_flight:
             return
@@ -463,8 +469,6 @@ class CASPClient:
                 return
             exclude = self.chunks.last_failed_peer.get(cid)
             peer = self.selector.select_p2p_peer(cid, exclude_peer_id=exclude)
-            if peer is None and exclude is not None:
-                peer = self.selector.select_p2p_peer(cid)
             if peer is not None:
                 self._issue_chunk_req(cid, peer)
             else:
@@ -627,7 +631,8 @@ class CASPClient:
 
                 try:
                     pkt = unpack_packet(data)
-                except ProtocolError:
+                except ProtocolError as exc:
+                    self.logger.log("RX_ERR", addr, "INVALID", 0, 0, 0, len(data), str(exc))
                     continue
 
                 if pkt.msg_type in (
@@ -646,7 +651,10 @@ class CASPClient:
                     flags=int(pkt.flags),
                     wire_bytes=len(data),
                 )
-                self._handle_packet(pkt, addr)
+                try:
+                    self._handle_packet(pkt, addr)
+                except ProtocolError as exc:
+                    print(f"[CLIENT {self.peer_id}] Invalid payload from {addr}: {exc}")
         except KeyboardInterrupt:
             pass
         finally:
