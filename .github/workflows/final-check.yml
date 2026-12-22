@@ -55,7 +55,9 @@ jobs:
               return original(self,pkt,addr)
           client.CASPClient._handle_packet=interrupt
           args=client.parse_args()
-          client.CASPClient(**vars(args)).run()
+          options=vars(args)
+          options['linger_s']=options.pop('linger')
+          client.CASPClient(**options).run()
           '''
           for run in range(1 if os.name=='nt' else 5):
               root=Path('checks')/str(run+1)
