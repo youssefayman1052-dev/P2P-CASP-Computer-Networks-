@@ -1,0 +1,88 @@
+name: CASP Linux QA
+on:
+  push:
+    branches: [mohammed-shaaban-final-qa]
+    paths: ['.github/workflows/casp-qa.yml', 'Phase 2 draft/**/*.py']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: Phase 2 draft
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Regression tests and historical plots
+        run: |
+          python3 -m unittest -v test_qa
+          python3 -m venv /tmp/qaenv
+          /tmp/qaenv/bin/pip install matplotlib==3.10.3 scapy==2.6.1
+          /tmp/qaenv/bin/python analysis/analyze_experiments.py
+          mkdir -p historical
+          cp -r analysis/plots analysis/*.csv historical/
+      - name: Run five trials per scenario on isolated loopback
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y iproute2 tcpdump
+          sudo unshare --net -- /tmp/qaenv/bin/python -u run_qa.py "$PWD/fresh"
+      - name: Verify captures and acceptance thresholds
+        run: |
+          /tmp/qaenv/bin/python - <<'PY' | tee fresh/verification.md >> "$GITHUB_STEP_SUMMARY"
+          import csv, statistics
+          from pathlib import Path
+          from scapy.all import PcapReader, IP, UDP
+          root = Path('fresh')
+          def rows(name):
+              with (root/'analysis'/name).open() as f:
+                  return list(csv.DictReader(f))
+          clients = rows('client_metrics.csv')
+          runs = rows('run_metrics.csv')
+          assert len(runs) == 20
+          print('| Scenario | Run | Clients | Max ms | Peer 3+4 % | UDP packets | Peak IP kbps (1 s) |')
+          print('|---|---:|---:|---:|---:|---:|---:|')
+          errors = []
+          for row in runs:
+              s, n = row['scenario'], row['run']
+              folder = root/'experiments'/s/('run'+n)
+              times = [float(c['completion_time_ms']) for c in clients if c['scenario']==s and c['run']==n and c['completion_time_ms']]
+              share = row['unimpaired_peer_share_pct']
+              tx = []
+              peers = total = 0
+              with PcapReader(str(folder/'traffic.pcap')) as packets:
+                  for pkt in packets:
+                      if IP not in pkt or UDP not in pkt: continue
+                      udp = pkt[UDP]
+                      data = bytes(udp.payload)
+                      if data[:4] != b'KMAP': continue
+                      total += 1
+                      assert len(data) <= 1200
+                      if udp.sport == 5000: tx.append((float(pkt.time),pkt[IP].len))
+                      elif udp.dport != 5000: peers += 1
+              left = size = peak = 0
+              for t, length in tx:
+                  size += length
+                  while t-tx[left][0] >= 1:
+                      size -= tx[left][1]
+                      left += 1
+                  peak = max(peak,size)
+              print(f'| {s} | {n} | {len(times)} | {max(times):.2f} | {share or "-"} | {total} | {peak*.008:.3f} |')
+              if not peers or not tx or peak>6500: errors.append((s,n,'capture or 6250 B/s + 250 B burst'))
+              if 'baseline' in s and max(times)>=5000: errors.append((s,n,'deadline'))
+              if 'delay' in s and float(share or 0)<=75: errors.append((s,n,'routing'))
+              if 'churn' in s and not (folder/'kill_event.txt').exists(): errors.append((s,n,'kill'))
+          print('\nExceptions', errors)
+          if errors: raise SystemExit(1)
+          PY
+          cat fresh/verification.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: casp-linux-evidence
+          retention-days: 30
+          path: |
+            Phase 2 draft/fresh
+            Phase 2 draft/historical
