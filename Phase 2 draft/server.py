@@ -190,7 +190,8 @@ class CASPServer:
         self.sock.bind((self.host, self.port))
         self.sock.settimeout(0.01)  # 10 ms tick to drain paced send_queue smoothly
 
-        self.bucket = TokenBucket(rate_bps=throttle_bps)
+        # Reserve 10% for token bursts and delivery jitter in one-second captures.
+        self.bucket = TokenBucket(rate_bps=max(1, throttle_bps * 9 // 10))
         self.logger = PacketCSVLogger(log_file, local_id=SERVER_PEER_ID)
         self.seq_num: int = 0
 
