@@ -72,10 +72,12 @@ def table(s):
         y-=19
     y-=9
 
-page(1,'P2P-CASP  /  Mini-RFC')
+page(1,'P2P-CASP v1  /  Mini-RFC')
 line(46,y,'Peer-to-Peer Content-Addressable Chunk Streaming Protocol',14,bold,teal)
 y-=26
 p('Ain Shams University   /   Faculty of Engineering   /   The Decentralized Cartographer')
+h('Abstract')
+p('P2P-CASP v1 distributes a map through a rate-limited server and cooperating clients. This specification defines the wire format, source selection and recovery rules. Across 20 Linux loopback trials [5], all 75 expected clients validated their maps. The experiment covers 5% random loss and one forced departure in separate conditions.')
 h('1. Introduction')
 p('Four clients need the same 64 x 64 map. A server capped at 50 kbit/s would have to send 32,768 useful bytes to deliver four full copies. Even without headers that takes 5.24 seconds. A client that already holds part of the map can supply that part to its neighbors while it continues downloading.')
 p('Version 1 models the map as 256 independent 32-byte chunks. For seed 42, chunk i is the SHA-256 digest of the UTF-8 string 42:i:0 with i in decimal. The complete object contains 8,192 bytes. Chunk numbers identify requests and hashes check the returned bytes.')
@@ -87,7 +89,7 @@ Bootstrap   Client to tracker        PEER_REGISTER, then PEER_LIST in return
 Discovery   Between peers            PEER_HEARTBEAT, HEARTBEAT_ACK, CHUNK_BITMAP
 Transfer    Client to supplier       CHUNK_REQ, then CHUNK_DATA in return
 Validation  Client to tracker        MAP_COMPLETE, then MAP_COMPLETE_ACK in return''')
-p('The tracker remains the authority for the final digest. A peer can advertise availability without proving that its entire map is correct. Appendix A shows the client states and Appendix B follows one transfer.')
+p('Appendix A shows the client states. Appendix B traces a request and its matching reply.')
 
 page(2,'3. Message Formats')
 p('One UDP payload carries one CASP message. All integers are unsigned and use network byte order. The 16-byte header uses Python struct format !4sBBIHHBB. Offsets begin at zero.')
@@ -124,7 +126,7 @@ p('At 500 ms without a reply, release the slot, record a timeout and request the
 h('04    Validate and close')
 p('Concatenate chunks 0 through 255, hash the result and send MAP_COMPLETE. Retry every 250 ms until a positive acknowledgment arrives. A zero status leaves the client unvalidated. After acceptance the client serves peers for two more seconds, then closes its socket.')
 h('5. Reliability & Performance Features')
-p('A heartbeat sent at 1,000,000 microseconds and echoed back at 1,080,000 gives an 80 ms round trip. The first sample initializes the estimate. Subsequent estimates use 0.75 times the previous value plus 0.25 times the sample. A 40 ms estimate therefore becomes 50 ms. The request timeout stays fixed at 500 ms.')
+p('A heartbeat sent at 1,000,000 microseconds and echoed back at 1,080,000 gives an 80 ms round trip. The first sample initializes the estimate. Subsequent estimates use 0.75 times the previous value plus 0.25 times the sample. A 40 ms estimate therefore becomes 50 ms. The course sets a fixed 500 ms deadline [6]. The estimate ranks sources and does not change the deadline.')
 p('The eight-slot window permits about 40 replies per second at 200 ms round-trip time if each slot stays busy. Transferring 256 chunks then takes roughly 6.4 seconds. This estimate ignores startup, retries and processing time.')
 
 page(4,'5. Reliability & Performance Features')
@@ -141,8 +143,8 @@ p('Use the same seed, ports, map and server budget for five fresh runs in each o
 
 page(5,'6. Experimental Evaluation Plan')
 h('Reproduction on Linux')
-p('From Phase 2 draft, run the first command in a fresh Ubuntu environment with Python dependencies, iproute2 and tcpdump installed. The harness brings up loopback inside a new network namespace. The remaining lines show the equivalent impairment commands inside that namespace. Apply loss and delay in separate trials [4].')
-table(r'''Automated suite    /    use a new destination
+p('Run the suite on Ubuntu with iproute2, tcpdump and the Python dependencies. The commands below the first line document the separate loss and delay trials inside the isolated namespace [4].')
+table(r'''Automated suite    /    start from the Phase 2 draft directory
 sudo unshare --net -- "$(command -v python3)" run_qa.py /tmp/casp-qa-01
 Loss only          /    clean up with tc qdisc del dev lo root
 tc qdisc add dev lo root netem loss 5%
@@ -157,13 +159,13 @@ for port in 15001 15002; do
 done''')
 p('On Windows or macOS, run the Linux QA workflow on a hosted Ubuntu runner. This preserves the same packet filters without requiring local WSL. For churn, stop client 2 at the 128-chunk progress mark with no network impairment.')
 h('Measurements and observed results')
-p('Record validation success, completion time, retries, duplicates and signaling bytes per 8,192 useful bytes. For each condition report minimum, median, maximum and sample variance across five trials. Use packet timestamps to sum outbound server IPv4 bytes over rolling one-second windows and multiply by eight.')
-table('''Linux run 51097267008        Validated clients      Maximum completion time
+p('Aggregate client medians across five runs using minimum, median, maximum and sample variance [5]. Check individual assembly times, duplicate rates and validation separately. Sum server IPv4 bytes over rolling seconds and multiply by eight.')
+table('''Table 1. Linux trials [5]        Validated clients      Maximum completion time
 Clean baseline                    20 / 20                    4.672 s
 5% random loss                    20 / 20                    5.727 s
 Delay on clients 1 and 2          20 / 20                    7.210 s
 Client 2 departs                  15 / 15 survivors          4.761 s''')
-p('Clients 3 and 4 supplied 85.95% to 92.59% of peer-delivered chunks under delay, above the 75% target. The peak rolling server rate was 48.88 kbit/s. These results describe loopback trials only.')
+p('Clients 3 and 4 supplied 85.95% to 92.59% of peer-delivered chunks under delay, above the 75% target. The peak rolling server rate was 48.88 kbit/s. Assembly time excludes the final ACK.')
 page(6,'7. Example Use Case Walkthrough')
 p(f'Client 1 registers on port 15001. At {ms(listing):.3f} ms the tracker returns a peer list. The client asks port {req[3]} for chunk {cid} and receives the matching 58-byte response {ms(reply)-ms(req):.3f} ms later. After collecting all 256 chunks it sends a digest. At {ms(ack):.3f} ms the tracker confirms success with status 01. The client can now finish its two-second seeding period.')
 h('8. Limitations & Future Work')
@@ -174,6 +176,11 @@ for tag,url in [('1   UDP','https://www.rfc-editor.org/rfc/rfc768'),('2   UDP Us
     line(211,y,url,10,font,teal)
     c.linkURL(url,(211,y-2,540,y+10))
     y-=15
+line(46,y,'5   Team 45. Linux QA data and technical report, 22 Dec 2026. Run 51097267008, commit 47ed42e.',10)
+c.linkURL('https://github.com/youssefayman1052-dev/P2P-CASP-Computer-Networks-/actions/runs/51097267008',(46,y-2,544,y+10))
+y-=15
+line(46,y,'6   Ain Shams University. CSE361 Project Description, Fall 2026, pp. 2-4 and 9-11.',10)
+y-=20
 h('Appendix A    Client state diagram')
 for i,(state,event) in enumerate([('Register','Peer list'),('Active','256 chunks'),('Validate','ACK 01'),('Seeding','2 s elapsed'),('Closed','')]):
     x=46+111*i
@@ -189,7 +196,7 @@ for i,(state,event) in enumerate([('Register','Peer list'),('Active','256 chunks
 y-=29
 line(46,y,'Self-loops occur on registration retry, active request timeout and validation retry respectively.',10)
 y-=23
-h('Appendix B    Baseline run 1, traffic.pcap')
+h('Appendix B    Baseline run 1, traffic.pcap [5]')
 trace='Frame    Elapsed ms    UDP source > dest     Message               Sequence    CASP B'
 for r in sorted([join,listing,bitmap,req,reply,done,ack]):
     name=['','PEER_REGISTER','PEER_LIST','','','CHUNK_BITMAP','CHUNK_REQ','CHUNK_DATA','MAP_COMPLETE','MAP_COMPLETE_ACK'][r[4]]
