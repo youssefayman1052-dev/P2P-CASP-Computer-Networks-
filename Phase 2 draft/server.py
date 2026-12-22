@@ -105,7 +105,7 @@ class PacketCSVLogger:
     def __init__(self, filepath: str, local_id: int) -> None:
         path = Path(filepath)
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = path.open("w", newline="", encoding="utf-8")
+        self._file = path.open("w", newline="", encoding="utf-8", buffering=1)
         self._writer = csv.writer(self._file)
         self._writer.writerow(self.FIELDS)
         self._local_id = local_id
@@ -467,7 +467,10 @@ class CASPServer:
                     flags=int(pkt.flags),
                     wire_bytes=len(data),
                 )
-                self._dispatch(pkt, addr)
+                try:
+                    self._dispatch(pkt, addr)
+                except ProtocolError as exc:
+                    print(f"[SERVER] Invalid payload from {addr}: {exc}")
                 self._drain_send_queue()
         except KeyboardInterrupt:
             print("\n[SERVER] Shutting down...")
