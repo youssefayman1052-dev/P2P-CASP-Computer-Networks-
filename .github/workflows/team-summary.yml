@@ -1,0 +1,94 @@
+name: Team QA summary
+on:
+  push:
+    branches: [mohammed-shaaban-final-qa]
+    paths: [.github/workflows/team-summary.yml]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          pip install reportlab pymupdf
+          python - <<'PY'
+          from reportlab.pdfgen.canvas import Canvas
+          from reportlab.lib.utils import simpleSplit
+          import pymupdf,base64
+          path='P2P-CASP-Team-QA.pdf'
+          c=Canvas(path,pagesize=(595,842),invariant=True)
+          c.setTitle('P2P-CASP | Final QA and team handoff')
+          c.setAuthor('Mohammed Shaaban')
+          navy,teal,gray='#132F45','#006E67','#405B6C'
+          def text(x,y,s,z=11,b=False,col=navy):
+              f='Helvetica-Bold' if b else 'Helvetica'
+              assert x+c.stringWidth(s,f,z)<562,s
+              c.setFont(f,z)
+              c.setFillColor(col)
+              c.drawString(x,y,s)
+          def block(y,s):
+              parts=simpleSplit(s,'Helvetica',11,501)
+              assert len(parts)<=2,parts
+              for i,l in enumerate(parts): text(44,y-15*i,l)
+          def head(y,s): text(44,y,s,16,True,teal)
+          c.setFillColor(navy)
+          c.rect(0,724,595,118,fill=1,stroke=0)
+          text(44,807,'AIN SHAMS UNIVERSITY     /     CSE361     /     TEAM 45',10,True,'#8CE1D1')
+          text(44,770,'P2P-CASP final QA report',26,True,'white')
+          text(44,744,'Mohammed Shaaban     /     22 December 2026',11,False,'white')
+          block(697,'The code and written deliverables are ready for team review. All 20 Linux trials and six regression tests passed. The main remaining deliverable is the demo video.')
+          head(649,'What I changed')
+          block(627,'I fixed the server rate limiter so control messages also wait for available bandwidth. I set the refill rate to 45 kbit/s to leave room for bursts under the 50 kbit/s ceiling.')
+          block(587,'I corrected the signaling labels, excluded the tracker from peer delay and loss averages, and fixed how the analysis counts peer contributions. The analysis now reports validation failures to automation.')
+          block(547,'I added regression tests and automated the four scenarios in GitHub Actions. I rebuilt the analysis tables and kept the fresh trial data separate from the earlier experiments.')
+          head(494,'Test results')
+          text(44,473,'Five trials per condition on Ubuntu 24.04, using UDP sockets and packet captures on one host.',10,False,gray)
+          rows=[('Condition','Validated','What we observed'),('Baseline','20 of 20','The slowest client finished in 4.672 s, under 5 s.'),('5% packet loss','20 of 20','555 retry requests and zero duplicate chunks.'),('Asymmetric delay','20 of 20','Peers 3 and 4 supplied 85.95% to 92.59% of peer deliveries.'),('Peer departure','15 of 15','All three remaining clients finished in every trial.')]
+          for i,row in enumerate(rows):
+              y=446-24*i
+              c.setFillColor(navy if not i else '#E8F3F2' if i%2 else '#F4F7F8')
+              c.rect(44,y-7,507,24,stroke=0,fill=1)
+              for x,v in zip([52,169,246],row): text(x,y,v,10,i==0 or x==52,'white' if not i else navy)
+          block(321,'Peak server traffic reached 48.88 kbit/s over a rolling second. The departure captures showed no retries, so we still need to verify how clients reroute a pending request when its supplier leaves.')
+          head(272,'Files ready for review')
+          block(250,'I condensed the Mini-RFC from 12 pages to 6 and prepared the 8-page technical report, 10 slides with speaker notes, README.txt, trial data and a detailed QA log. All changes are on the QA branch.')
+          head(201,'Before submission')
+          text(44,178,'1.   Record a demo of up to 10 minutes. Explain the header, packet recovery and one experiment.')
+          text(44,158,'2.   Give anyone with the link viewing access. Add the URL to README.txt and test it signed out.')
+          text(44,138,'3.   Archive the packet captures before they expire. Review pull request #1, then merge and submit.')
+          c.setStrokeColor(teal)
+          c.line(44,111,551,111)
+          text(44,91,'QA branch     mohammed-shaaban-final-qa',10,True)
+          text(44,74,'Before this summary, the branch was 20 commits ahead of main with 21 files changed.',10,False,gray)
+          for x,label,href in [(44,'QA branch','/tree/mohammed-shaaban-final-qa'),(135,'Final files','/tree/mohammed-shaaban-final-qa/docs'),(222,'Detailed QA log','/blob/mohammed-shaaban-final-qa/Phase%202%20draft/QA_REPORT.md'),(344,'Linux test run','/actions/runs/51097267008'),(455,'Pull request #1','/pull/1')]:
+              text(x,43,label,10.5,True,teal)
+              w=c.stringWidth(label,'Helvetica-Bold',10.5)
+              c.line(x,41,x+w,41)
+              c.linkURL('https://github.com/youssefayman1052-dev/P2P-CASP-Computer-Networks-'+href,(x,38,x+w,56))
+          c.save()
+          doc=pymupdf.open(path)
+          assert len(doc)==1 and len(doc[0].get_links())==5
+          print('VIEW',base64.b64encode(doc[0].get_pixmap().tobytes('jpeg',jpg_quality=80)).decode())
+          PY
+      - uses: actions/upload-artifact@v6
+        with:
+          name: summary
+          path: P2P-CASP-Team-QA.pdf
+  publish:
+    needs: render
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          name: summary
+          path: docs
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- docs/P2P-CASP-Team-QA.pdf
+          git diff --cached --quiet && exit 0
+          git commit -m 'Save one-page QA summary for Team 45'
+          git push origin HEAD:refs/heads/mohammed-shaaban-final-qa
