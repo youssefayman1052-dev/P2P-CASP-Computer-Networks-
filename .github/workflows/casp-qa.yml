@@ -13,7 +13,7 @@ jobs:
       run:
         working-directory: Phase 2 draft
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Regression tests and historical plots
@@ -31,7 +31,7 @@ jobs:
           sudo unshare --net -- /tmp/qaenv/bin/python -u run_qa.py "$PWD/fresh"
       - name: Verify captures and acceptance thresholds
         run: |
-          /tmp/qaenv/bin/python - <<'PY' | tee fresh/verification.md >> "$GITHUB_STEP_SUMMARY"
+          /tmp/qaenv/bin/python - <<'PY' | tee fresh/verification.md | tee -a "$GITHUB_STEP_SUMMARY"
           import csv, statistics
           from pathlib import Path
           from scapy.all import PcapReader, IP, UDP
@@ -70,7 +70,7 @@ jobs:
                       left += 1
                   peak = max(peak,size)
               print(f'| {s} | {n} | {len(times)} | {max(times):.2f} | {share or "-"} | {total} | {peak*.008:.3f} |')
-              if not peers or not tx or peak>6500: errors.append((s,n,'capture or 6250 B/s + 250 B burst'))
+              if not peers or not tx or peak>6250: errors.append((s,n,'capture or 50 kbps rolling second'))
               if 'baseline' in s and max(times)>=5000: errors.append((s,n,'deadline'))
               if 'delay' in s and float(share or 0)<=75: errors.append((s,n,'routing'))
               if 'churn' in s and not (folder/'kill_event.txt').exists(): errors.append((s,n,'kill'))
@@ -78,7 +78,7 @@ jobs:
           if errors: raise SystemExit(1)
           PY
           cat fresh/verification.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: casp-linux-evidence
