@@ -144,8 +144,8 @@ p('Use the same seed, ports, map and server budget for five fresh runs in each o
 page(5,'6. Experimental Evaluation Plan')
 h('Reproduction on Linux')
 p('Run the suite on Ubuntu with iproute2, tcpdump and the Python dependencies. The commands below the first line document the separate loss and delay trials inside the isolated namespace [4].')
-table(r'''Automated suite    /    start from the Phase 2 draft directory
-sudo unshare --net -- "$(command -v python3)" run_qa.py /tmp/casp-qa-01
+table(r'''Automated suite    /    start from the repository root
+sudo unshare --net -- "$(command -v python3)" scripts/run_qa.py /tmp/casp-qa-01
 Loss only          /    clean up with tc qdisc del dev lo root
 tc qdisc add dev lo root netem loss 5%
 Delay only         /    clean up with tc qdisc del dev lo root

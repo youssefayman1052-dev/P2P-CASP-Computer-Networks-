@@ -63,7 +63,7 @@ jobs:
           c.line(44,111,551,111)
           text(44,91,'QA branch     mohammed-shaaban-final-qa',10,True)
           text(44,74,'Before this summary, the branch was 20 commits ahead of main with 21 files changed.',10,False,gray)
-          for x,label,href in [(44,'QA branch','/tree/mohammed-shaaban-final-qa'),(135,'Final files','/tree/mohammed-shaaban-final-qa/docs'),(222,'Detailed QA log','/blob/mohammed-shaaban-final-qa/Phase%202%20draft/QA_REPORT.md'),(344,'Linux test run','/actions/runs/51097267008'),(455,'Pull request #1','/pull/1')]:
+          for x,label,href in [(44,'QA branch','/tree/mohammed-shaaban-final-qa'),(135,'Final files','/tree/mohammed-shaaban-final-qa/docs'),(222,'Detailed QA log','/blob/mohammed-shaaban-final-qa/docs/QA_REPORT.md'),(344,'Linux test run','/actions/runs/51097267008'),(455,'Pull request #1','/pull/1')]:
               text(x,43,label,10.5,True,teal)
               w=c.stringWidth(label,'Helvetica-Bold',10.5)
               c.line(x,41,x+w,41)
@@ -74,7 +74,7 @@ jobs:
           print('VIEW',base64.b64encode(doc[0].get_pixmap().tobytes('jpeg',jpg_quality=80)).decode())
           from pathlib import Path
           import re
-          parts=Path('Phase 2 draft/QA_REPORT.md').read_text(encoding='utf-8-sig').strip().split('\n\n')
+          parts=Path('docs/QA_REPORT.md').read_text(encoding='utf-8-sig').strip().split('\n\n')
           print('sections',[(i,v[:16]) for i,v in enumerate(parts)])
           path='P2P-CASP-QA-Report.pdf'
           c=Canvas(path,pagesize=(595,842),invariant=True)

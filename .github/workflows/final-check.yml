@@ -2,7 +2,7 @@ name: Final platform and recovery checks
 on:
   push:
     branches: [mohammed-shaaban-final-qa]
-    paths: [.github/workflows/final-check.yml, 'Phase 2 draft/**/*.py']
+    paths: [.github/workflows/final-check.yml, 'src/**/*.py', 'scripts/**/*.py', 'tests/**/*.py', 'analysis/**/*.py']
 permissions:
   contents: read
   actions: read
@@ -22,14 +22,14 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify protocol and four-client sessions
-        working-directory: Phase 2 draft
         shell: bash
         run: |
-          python -m unittest -v test_qa
-          python protocol.py
+          python -m unittest -v tests/test_qa.py
+          python src/protocol.py
           python - <<'PY'
           import csv, os, sys, signal, subprocess as sp, time, contextlib
           from pathlib import Path
+          sys.path.insert(0, str(Path('src').resolve()))
           import protocol as p
           from client import ChunkManager
           for f,data in [(p.unpack_packet,bytes(1201)),(p.decode_chunk_req,bytes([1,0])),(p.decode_chunk_data,bytes(41)),(p.decode_chunk_data,bytes(43)),(p.decode_chunk_data,bytes([1,0])+bytes(40))]:
@@ -44,7 +44,9 @@ jobs:
           assert m.is_complete() and m.duplicate_chunk_count==256
           # Test-only fault injection. Kill the real supplier just before a reply.
           hook='''
-          import os,signal,client,sys
+          import os,signal,sys
+          sys.path.insert(0,'src')
+          import client
           original=client.CASPClient._handle_packet
           def interrupt(self,pkt,addr):
               if pkt.msg_type==client.MsgType.CHUNK_REQ and len(self.chunks.received)>=128:
@@ -75,10 +77,10 @@ jobs:
                           if proc.poll() is not None: break
                           time.sleep(.01)
                       raise RuntimeError(out)
-                  start(0,'server.py')
+                  start(0,'src/server.py')
                   peers={}
                   for i in range(1,5):
-                      command=['-c',hook] if i==2 and os.name!='nt' else ['client.py']
+                      command=['-c',hook] if i==2 and os.name!='nt' else ['src/client.py']
                       peers[i]=start(i,*command,'--bind-port',str(15000+i),'--seed',str(1501+i+10*run))
                   for i,proc in peers.items():
                       status=proc.wait(35)

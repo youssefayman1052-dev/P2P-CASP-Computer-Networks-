@@ -2,23 +2,20 @@ name: CASP Linux QA
 on:
   push:
     branches: [mohammed-shaaban-final-qa]
-    paths: ['.github/workflows/casp-qa.yml', 'Phase 2 draft/**/*.py']
+    paths: ['.github/workflows/casp-qa.yml', 'src/**/*.py', 'scripts/**/*.py', 'tests/**/*.py', 'analysis/**/*.py']
 permissions:
   contents: read
 jobs:
   validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
-    defaults:
-      run:
-        working-directory: Phase 2 draft
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Regression tests and historical plots
         run: |
-          python3 -m unittest -v test_qa
+          python3 -m unittest -v tests/test_qa.py
           python3 -m venv /tmp/qaenv
           /tmp/qaenv/bin/pip install matplotlib==3.10.3 scapy==2.6.1
           /tmp/qaenv/bin/python analysis/analyze_experiments.py
@@ -28,7 +25,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y iproute2 tcpdump
-          sudo unshare --net -- /tmp/qaenv/bin/python -u run_qa.py "$PWD/fresh"
+          sudo unshare --net -- /tmp/qaenv/bin/python -u scripts/run_qa.py "$PWD/fresh"
       - name: Verify captures and acceptance thresholds
         run: |
           /tmp/qaenv/bin/python - <<'PY' | tee verification.md | tee -a "$GITHUB_STEP_SUMMARY"
@@ -84,6 +81,6 @@ jobs:
           name: casp-linux-evidence
           retention-days: 30
           path: |
-            Phase 2 draft/verification.md
-            Phase 2 draft/fresh
-            Phase 2 draft/historical
+            verification.md
+            fresh
+            historical

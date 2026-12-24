@@ -246,8 +246,8 @@ page(8,'6. Conclusions and recommendations')
 p(f'Four clients assembled the baseline map within five seconds in all five trials. The maximum observed one-second server rate across conditions was {peak:.3f} kbit/s. Loss trials met both the validation and duplicate criteria. Unimpaired peers exceeded the 75% share threshold in every delayed trial. All churn survivors finished, but the exact timeout and reassignment sequence still requires direct verification.')
 p('The next experiment should force a departure while a known request is outstanding. Compare the current ranking rule with random eligible-peer selection on separate hosts, randomize condition order and retain paired seeds. This would test whether the ranking rule itself changes completion time.')
 h('Reproducibility notes')
-p('We used Ubuntu 24.04, CPython 3.12, Matplotlib 3.10.3, Scapy 2.6.1, tcpdump and iproute2. At commit 47ed42e, run the following from Phase 2 draft on a disposable Linux host with the dependencies installed. Use a fresh output path. The namespace isolates traffic shaping from the host network.')
-for cmd in ['python3 -m unittest -v test_qa','sudo unshare --net -- "$(command -v python3)" run_qa.py /tmp/casp-qa-01']:
+p('We used Ubuntu 24.04, CPython 3.12, Matplotlib 3.10.3, Scapy 2.6.1, tcpdump and iproute2. At commit 47ed42e, run the following from the repository root on a disposable Linux host with the dependencies installed. Use a fresh output path. The namespace isolates traffic shaping from the host network.')
+for cmd in ['python3 -m unittest -v tests/test_qa.py','sudo unshare --net -- "$(command -v python3)" scripts/run_qa.py /tmp/casp-qa-01']:
     txt(50,y,cmd,10,'Courier')
     y-=17
 y-=5

@@ -17,3 +17,6 @@ __pycache__/
 
 # Environment variables
 .env
+
+# Runtime logs
+/logs/

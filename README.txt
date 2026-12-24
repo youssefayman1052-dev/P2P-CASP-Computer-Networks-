@@ -18,18 +18,23 @@ Four UDP clients reconstruct a 64 x 64 map from 256 chunks of 32 bytes.
 A tracker supplies endpoints, seeds chunks and checks the completed map.
 Peers exchange verified chunks directly. The server budget is 50 kbit/s.
 
-Use the implementation in "Phase 2 draft". The root Python files belong
-to the Phase 1 prototype. All paths below start at the repository root.
+Use the Phase 2 implementation at the repository root (code in src/).
+Files under phase1/ belong to the original Phase 1 prototype. All paths
+below start at the repository root.
 
+  src/protocol.py                     Wire framing, CRC, RLE bitmap, hashes
+  src/server.py                       Tracker, rate-limited seeder, authority
+  src/client.py                       P2P client, peer selector, chunk manager
   docs/P2P-CASP-Mini-RFC.pdf          Protocol specification
   docs/P2P-CASP-Technical-Report.pdf  Methods, results and limitations
   docs/P2P-CASP-Presentation.pptx     Presentation with speaker notes
   docs/P2P-CASP-Presentation.pdf      Slides for viewing or printing
   docs/trial-data.csv                 Twenty fresh Linux trials
   docs/retry.json                     Loss trial 1, selected packet frames
-  Phase 2 draft/QA_REPORT.md          QA changes and historical caveats
-  Phase 2 draft/run_qa.py             Four scenarios, five trials each
-  Phase 2 draft/test_qa.py            Regression tests
+  docs/QA_REPORT.md                   QA changes and historical caveats
+  scripts/run_qa.py                   Four scenarios, five trials each
+  tests/test_qa.py                    Regression tests
+  data/                               Historical experiments, PCAPs, RUN_STATUS.md
 
 2. LOCAL DEMO WITHOUT NETWORK EMULATION
 
@@ -37,23 +42,21 @@ Use Python 3.12 on one host. The tracker and clients use standard library
 sockets. No administrator access or WSL is needed for a basic local run.
 The verified results in section 5 come from Linux. Windows timing may vary.
 
-Open five terminals in the repository root. In EACH terminal run
-
-  cd "Phase 2 draft"
+Open five terminals in the repository root.
 
 On Windows, use py -3 in place of python3. Create the logs directory once
 if it does not exist. In terminal 1 start the server and wait until it is
 listening on 127.0.0.1 port 5000.
 
-  python3 server.py --log-file logs/server.csv
+  python3 src/server.py --log-file logs/server.csv
 
 Start one client per remaining terminal. Start them promptly in order.
 For controlled timing and repeatable startup use section 3 instead.
 
-  python3 client.py --bind-port 15001 --seed 1502 --log-file logs/client1.csv
-  python3 client.py --bind-port 15002 --seed 1503 --log-file logs/client2.csv
-  python3 client.py --bind-port 15003 --seed 1504 --log-file logs/client3.csv
-  python3 client.py --bind-port 15004 --seed 1505 --log-file logs/client4.csv
+  python3 src/client.py --bind-port 15001 --seed 1502 --log-file logs/client1.csv
+  python3 src/client.py --bind-port 15002 --seed 1503 --log-file logs/client2.csv
+  python3 src/client.py --bind-port 15003 --seed 1504 --log-file logs/client3.csv
+  python3 src/client.py --bind-port 15004 --seed 1505 --log-file logs/client4.csv
 
 Each client should reach 256/256 and print "Server VALIDATED". Clients
 continue serving for two seconds after validation. Stop the server with
@@ -66,16 +69,15 @@ The reference environment was Ubuntu 24.04 with CPython 3.12. Use a Linux
 runner or VM with permission to create an isolated network namespace.
 Start in the repository root in a fresh Bash shell.
 
-  cd "Phase 2 draft"
   sudo apt-get update
   sudo apt-get install -y python3-venv iproute2 tcpdump util-linux
   python3 -m venv .venv
   source .venv/bin/activate
   python -m pip install matplotlib==3.10.3 scapy==2.6.1
-  python -m unittest -v test_qa
+  python -m unittest -v tests/test_qa.py
   OUT=$(mktemp -d /tmp/casp.XXXXXXXX)
   echo "$OUT"
-  sudo unshare --net -- "$(command -v python)" run_qa.py "$OUT"
+  sudo unshare --net -- "$(command -v python)" scripts/run_qa.py "$OUT"
 
 Expect six passing tests and 20 trials. The runner brings up loopback,
 starts tcpdump and the processes, checks registration and validation,
