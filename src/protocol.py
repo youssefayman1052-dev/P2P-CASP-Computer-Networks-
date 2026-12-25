@@ -13,25 +13,26 @@ from dataclasses import dataclass
 from enum import IntEnum, IntFlag
 from typing import Iterable, List, Set, Tuple
 
-# Protocol Constants (customize PROTOCOL_ID for Section 6 originality)
-PROTOCOL_ID: bytes = b"KMAP"   # 4 ASCII bytes
+# Protocol Constants
+PROTOCOL_ID: bytes = b"KMAP"   # 4-byte ASCII tag used to ignore unrelated UDP traffic
 PROTOCOL_VERSION: int = 1
 
+# Network byte order (!): 4B ID, 1B ver, 1B type, 4B seq, 2B peer, 2B len, 1B flags, 1B check
 HEADER_FORMAT: str = "!4sBBIHHBB"
 HEADER_BODY_FORMAT: str = "!4sBBIHHB"  # First 15 bytes covered by Header_CRC8
 HEADER_SIZE: int = struct.calcsize(HEADER_FORMAT)  # 16 bytes
 
-MAX_PACKET_SIZE: int = 1200
+MAX_PACKET_SIZE: int = 1200  # Kept below Ethernet MTU to avoid IP fragmentation
 MAX_PAYLOAD_SIZE: int = MAX_PACKET_SIZE - HEADER_SIZE  # 1184 bytes
 
-TOTAL_CHUNKS: int = 256        # 64x64 grid divided into 256 chunks
-BITMAP_BYTES: int = TOTAL_CHUNKS // 8  # 32 bytes uncompressed
-CHUNK_SIZE: int = 32           # 64 B to ~90 B/pkt to 256 chunks in ~3.7s @ 50 kbps
-CHUNK_HASH_SIZE: int = 8       # 64-bit truncated SHA-256 for content addressing
+TOTAL_CHUNKS: int = 256        # 64x64 grid divided into 256 chunks (IDs 0..255)
+BITMAP_BYTES: int = TOTAL_CHUNKS // 8  # 256 bits = 32 bytes uncompressed
+CHUNK_SIZE: int = 32           # 32 B data -> 58 B CASP / 86 B IPv4 per packet (~3.5 s for 1 copy @ 50 kbps)
+CHUNK_HASH_SIZE: int = 8       # 64-bit truncated SHA-256 sent with each chunk
 
-SERVER_PEER_ID: int = 0
-CHUNK_TTL_MS: int = 500
-SERVER_THROTTLE_BPS: int = 50_000  # 50 kbps hard limit
+SERVER_PEER_ID: int = 0        # Reserved for the server and unregistered clients
+CHUNK_TTL_MS: int = 500        # Wait time before retrying a missing chunk from another peer
+SERVER_THROTTLE_BPS: int = 50_000  # 50 kbps ceiling (server paces at 90% for burst headroom)
 
 
 class MsgType(IntEnum):
@@ -52,10 +53,11 @@ class MsgType(IntEnum):
 
 
 class PacketFlags(IntFlag):
+    """Bitmask flags in header byte 14 (can be combined with |)."""
     NONE = 0x00
-    RLE_BITMAP = 0x01      # Payload is RLE-compressed bitmap (Original Mechanism #1)
-    CHOKED = 0x02          # Sender is rate-limited / choking requests
-    RETRANSMIT = 0x04      # Packet is a retry after timeout
+    RLE_BITMAP = 0x01      # Payload is RLE-compressed (count, value) byte pairs
+    CHOKED = 0x02          # Server queue is full; sender backs off for 300 ms
+    RETRANSMIT = 0x04      # Request is a retry after a 500 ms TTL timeout
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,7 @@ class ProtocolError(ValueError):
 
 # Header Packing & Unpacking
 def _compute_header_crc8(header_15_bytes: bytes) -> int:
+    """Low 8 bits of CRC-32 over header bytes 0..14 (basic corruption check)."""
     return zlib.crc32(header_15_bytes) & 0xFF
 
 
@@ -185,10 +188,12 @@ def encode_bitmap(owned_chunks: Iterable[int]) -> Tuple[bytes, PacketFlags]:
     raw = bytearray(BITMAP_BYTES)
     for cid in owned_chunks:
         if 0 <= cid < TOTAL_CHUNKS:
+            # Byte index = cid // 8, bit index inside byte = cid % 8 (LSB first)
             raw[cid >> 3] |= 1 << (cid & 7)
 
     raw_bytes = bytes(raw)
     compressed = _rle_compress(raw_bytes)
+    # Only use RLE when it actually saves bytes; mixed bitmaps stay raw (32 B max)
     if len(compressed) < len(raw_bytes):
         return compressed, PacketFlags.RLE_BITMAP
     return raw_bytes, PacketFlags.NONE
@@ -214,7 +219,7 @@ def decode_bitmap(payload: bytes, flags: PacketFlags) -> Set[int]:
 
 # Payload Helpers: Heartbeat, Chunk Request, Chunk Data, Peer List, Map Complete
 def now_us() -> int:
-    """High-resolution monotonic timestamp in microseconds for RTT measurement."""
+    """Local monotonic timestamp in microseconds (no clock sync needed across peers)."""
     return time.perf_counter_ns() // 1_000
 
 
@@ -314,7 +319,7 @@ def decode_peer_list(payload: bytes) -> Tuple[int, List[Tuple[int, str, int]]]:
     return assigned_peer_id, peers
 
 
-# Quick Self-Test (run: python protocol.py)
+# Quick Self-Test (run: python src/protocol.py)
 if __name__ == "__main__":
     assert HEADER_SIZE == 16, f"Header must be <= 16 bytes, got {HEADER_SIZE}"
 

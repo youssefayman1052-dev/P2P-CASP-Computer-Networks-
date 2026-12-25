@@ -1,8 +1,8 @@
 """
 P2P-CASP Central Server:
-  1. Bootstrap Tracker (peer registry + push PEER_LIST updates)
-  2. Rate-Limited Seeder (hard 50 kbps token-bucket + bounded pacing queue)
-  3. State Authority (validates MAP_COMPLETE SHA-256 digests)
+  1. Bootstrap tracker (peer registry + push PEER_LIST updates on join)
+  2. Rate-limited seeder (token bucket pacing both data and control packets)
+  3. State authority (validates MAP_COMPLETE SHA-256 digests)
   4. Reproducible CSV packet logger (sent/received timestamps + metadata)
 """
 
@@ -53,12 +53,12 @@ class PeerEntry:
 
 
 class TokenBucket:
-    """Strict outbound rate limiter enforcing <= throttle_bps."""
+    """Rate limiter that drips bytes at rate_bps up to a small burst capacity."""
 
     def __init__(self, rate_bps: int, max_burst_bytes: int = 250) -> None:
         self.rate_bytes_per_sec = rate_bps / 8.0
         self.capacity = float(max_burst_bytes)
-        self.tokens = float(max_burst_bytes) * 0.5
+        self.tokens = float(max_burst_bytes) * 0.5  # Start half-full to avoid an initial burst spike
         self.last_refill = time.monotonic()
 
     def _refill(self) -> None:
@@ -105,7 +105,7 @@ class PacketCSVLogger:
     def __init__(self, filepath: str, local_id: int) -> None:
         path = Path(filepath)
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = path.open("w", newline="", encoding="utf-8", buffering=1)
+        self._file = path.open("w", newline="", encoding="utf-8", buffering=1)  # Flush each row so kills keep logs
         self._writer = csv.writer(self._file)
         self._writer.writerow(self.FIELDS)
         self._local_id = local_id
@@ -223,10 +223,12 @@ class CASPServer:
             payload=payload,
             flags=flags,
         )
+        # Bill IPv4+UDP headers alongside KMAP bytes so rolling wire rate stays <= 50 kbps
         billed_bytes = len(wire) + (
             IP_UDP_OVERHEAD_BYTES if self.include_ip_overhead else 0
         )
 
+        # Data packets wait in the FIFO queue; control packets sleep for tokens instead of dropping
         if enforce_throttle:
             if not self.bucket.try_consume(billed_bytes):
                 return False
@@ -286,6 +288,7 @@ class CASPServer:
             )
 
     def _prune_stale_peers(self) -> None:
+        """Drop incomplete peers silent longer than peer_timeout_s (completed peers stay)."""
         now = time.monotonic()
         stale_ids = [
             pid
@@ -343,6 +346,7 @@ class CASPServer:
         if chunk_id not in self.chunks:
             return
 
+        # Skip duplicate requests already waiting in the FIFO queue
         key = (addr, chunk_id)
         if key in self.queued_keys:
             return
@@ -352,6 +356,7 @@ class CASPServer:
             self.queued_keys.add(key)
             self._drain_send_queue()
         else:
+            # Queue full: drop request and rate-limit CHOKED notices to once per 0.4 s per peer
             self.choked_requests += 1
             entry = self.peers_by_id.get(pkt.peer_id)
             now = time.monotonic()
@@ -441,6 +446,7 @@ class CASPServer:
                         last_prune = time.monotonic()
                     continue
                 except ConnectionResetError:
+                    # Windows raises this on UDP when a peer's port is closed (ICMP Port Unreachable)
                     continue
 
                 try:

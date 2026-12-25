@@ -1,9 +1,8 @@
 """
-P2P-CASP UDP Client (Optimized Core Engine + Clean Hooks for Teammates 2 & 3):
-  - Person 1 (Core): UDP socket loop, PEER_REGISTER/PEER_LIST, HEARTBEAT,
-    CHUNK_BITMAP broadcasting, serving CHUNK_REQ, MAP_COMPLETE, CSV logging.
-  - Person 2 Hook: PeerSelector (EWMA RTT/loss tracking & dynamic P2P routing).
-  - Person 3 Hook: ChunkManager (assembly, duplicate suppression, 500ms TTL).
+P2P-CASP UDP Client:
+  - PeerSelector: tracks RTT (EWMA), timeout rate, bitmaps, and choke state.
+  - ChunkManager: stores out-of-order chunks, checks digests, drops duplicates, expires TTLs.
+  - CASPClient:   UDP event loop, bootstrapping, P2P-first pull scheduler, seeding, and CSV logs.
 """
 
 from __future__ import annotations
@@ -46,7 +45,7 @@ Addr = Tuple[str, int]
 
 
 # ---------------------------------------------------------------------------
-# HOOK FOR PERSON 2: Dynamic Peer Selection (RTT + Loss + Bitmap Tracking)
+# Dynamic Peer Selection (RTT, Loss Rate, Bitmaps, and Choke State)
 # ---------------------------------------------------------------------------
 @dataclass
 class PeerStats:
@@ -106,7 +105,7 @@ class PeerSelector:
         st.chunks = chunks
         st.last_seen = time.monotonic()
         if choked:
-            st.choked_until = time.monotonic() + 0.3
+            st.choked_until = time.monotonic() + 0.3  # Pause requests to this source for 300 ms
 
     def record_rtt(self, peer_id: int, rtt_ms: float) -> None:
         st = self.peers.get(peer_id)
@@ -155,6 +154,7 @@ class PeerSelector:
 
         if not candidates:
             return None
+        # Lower score wins: RTT scaled up sharply as timeouts/requests grows
         return min(
             candidates,
             key=lambda s: s.ewma_rtt_ms * (1.0 + 5.0 * s.loss_rate),
@@ -162,7 +162,7 @@ class PeerSelector:
 
 
 # ---------------------------------------------------------------------------
-# HOOK FOR PERSON 3: Chunk Assembly, Duplicate Suppression & TTL Tracking
+# Chunk Assembly, Hash Verification, Duplicate Suppression & 500 ms TTL
 # ---------------------------------------------------------------------------
 @dataclass
 class InFlightRequest:
@@ -240,7 +240,7 @@ class ChunkManager:
 
 
 # ---------------------------------------------------------------------------
-# PERSON 1 CORE: UDP Client Engine & Packet Logger
+# UDP Client Engine & Packet Logger
 # ---------------------------------------------------------------------------
 class CASPClient:
     def __init__(
@@ -271,12 +271,13 @@ class CASPClient:
 
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind((bind_host, bind_port))
-        self.sock.settimeout(0.01)
+        self.sock.settimeout(0.01)  # Wake up every 10 ms so heartbeats, bitmaps, and TTLs run on time
         self.local_addr: Addr = self.sock.getsockname()
 
         self.peer_id: int = 0
         self.seq_num: int = 0
         self.selector = PeerSelector(server_addr=self.server_addr)
+        # Offset the shuffle seed by local port so peers ask for chunks in different orders
         self.chunks = ChunkManager(seed=seed + self.local_addr[1])
         self.logger = PacketCSVLogger(log_file, local_id=self.local_addr[1])
 
@@ -319,6 +320,7 @@ class CASPClient:
             MsgType.HEARTBEAT_ACK,
             MsgType.CHUNK_BITMAP,
         ):
+            # Signaling counts both TX and RX control bytes (compared against 8,192 B map data)
             self.signaling_bytes += len(wire)
 
         self.logger.log(
@@ -376,6 +378,7 @@ class CASPClient:
             self._send(addr, MsgType.HEARTBEAT_ACK, payload=encode_heartbeat(ts_us))
 
         elif pkt.msg_type == MsgType.HEARTBEAT_ACK:
+            # Sender echoes its own monotonic timestamp, so RTT needs no clock sync
             sent_ts_us = decode_heartbeat(pkt.payload)
             rtt_ms = max((now_us() - sent_ts_us) / 1000.0, 0.01)
             self.selector.record_rtt(pkt.peer_id, rtt_ms)
@@ -401,7 +404,7 @@ class CASPClient:
                 self.bitmap_dirty = True
                 count = len(self.chunks.received)
                 if count == 1:
-                    self._broadcast_bitmap()
+                    self._broadcast_bitmap()  # Advertise right away so peers can start pulling P2P
                 elif count in (64, 128, 192):
                     elapsed = (time.monotonic() - self.start_time) * 1000.0
                     print(
@@ -617,6 +620,7 @@ class CASPClient:
                         )
                         last_complete_tx = now
                     elif self.validated and self.validated_at is not None:
+                        # Keep running briefly so slower peers can still pull chunks from us
                         if (now - self.validated_at) >= self.linger_s:
                             break
                 else:
@@ -627,6 +631,7 @@ class CASPClient:
                 except socket.timeout:
                     continue
                 except ConnectionResetError:
+                    # Windows raises this on UDP when a peer's port is closed (ICMP Port Unreachable)
                     continue
 
                 try:
