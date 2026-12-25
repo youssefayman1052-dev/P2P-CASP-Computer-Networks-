@@ -1,0 +1,138 @@
+name: Final platform and recovery checks
+on:
+  push:
+    branches: [mohammed-shaaban-final-qa]
+    paths: [.github/workflows/final-check.yml, 'src/**/*.py', 'scripts/**/*.py', 'tests/**/*.py', 'analysis/**/*.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify protocol and four-client sessions
+        shell: bash
+        run: |
+          python -m unittest -v tests/test_qa.py
+          python src/protocol.py
+          python - <<'PY'
+          import csv, os, sys, signal, subprocess as sp, time, contextlib
+          from pathlib import Path
+          sys.path.insert(0, str(Path('src').resolve()))
+          import protocol as p
+          from client import ChunkManager
+          for f,data in [(p.unpack_packet,bytes(1201)),(p.decode_chunk_req,bytes([1,0])),(p.decode_chunk_data,bytes(41)),(p.decode_chunk_data,bytes(43)),(p.decode_chunk_data,bytes([1,0])+bytes(40))]:
+              try: f(data)
+              except p.ProtocolError: pass
+              else: raise AssertionError(f)
+          m=ChunkManager(seed=42)
+          for cid in reversed(range(256)):
+              data=p.generate_synthetic_chunk(cid,seed=42)
+              assert m.on_chunk_received(cid,p.chunk_digest(data),data,3)
+              assert not m.on_chunk_received(cid,p.chunk_digest(data),data,4)
+          assert m.is_complete() and m.duplicate_chunk_count==256
+          # Test-only fault injection. Kill the real supplier just before a reply.
+          hook='''
+          import os,signal,sys
+          sys.path.insert(0,'src')
+          import client
+          original=client.CASPClient._handle_packet
+          def interrupt(self,pkt,addr):
+              if pkt.msg_type==client.MsgType.CHUNK_REQ and len(self.chunks.received)>=128:
+                  cid=client.decode_chunk_req(pkt.payload)
+                  if cid in self.chunks.received:
+                      print('INTERRUPT',len(self.chunks.received),cid,addr[1],flush=True)
+                      os.kill(os.getpid(),signal.SIGKILL)
+              return original(self,pkt,addr)
+          client.CASPClient._handle_packet=interrupt
+          args=client.parse_args()
+          options=vars(args)
+          options['linger_s']=options.pop('linger')
+          client.CASPClient(**options).run()
+          '''
+          for run in range(1 if os.name=='nt' else 5):
+              root=Path('checks')/str(run+1)
+              root.mkdir(parents=True)
+              with contextlib.ExitStack() as stack:
+                  def start(n,*cmd):
+                      path=root/f'{n}.txt'
+                      log=stack.enter_context(path.open('wb'))
+                      proc=sp.Popen([sys.executable,'-u',*cmd,'--log-file',str(root/f'{n}.csv')],stdout=log,stderr=sp.STDOUT)
+                      stack.callback(proc.wait,5)
+                      stack.callback(proc.kill)
+                      for _ in range(1000):
+                          out=path.read_text(errors='replace')
+                          if ('Registered on' if n else 'listening on') in out: return proc
+                          if proc.poll() is not None: break
+                          time.sleep(.01)
+                      raise RuntimeError(out)
+                  start(0,'src/server.py')
+                  peers={}
+                  for i in range(1,5):
+                      command=['-c',hook] if i==2 and os.name!='nt' else ['src/client.py']
+                      peers[i]=start(i,*command,'--bind-port',str(15000+i),'--seed',str(1501+i+10*run))
+                  for i,proc in peers.items():
+                      status=proc.wait(35)
+                      out=(root/f'{i}.txt').read_text(errors='replace')
+                      if os.name!='nt' and i==2:
+                          assert status==-signal.SIGKILL and 'INTERRUPT' in out,out
+                          _,count,cid,port=out.splitlines()[-1].split()
+                          continue
+                      assert status==0 and 'Server VALIDATED' in out,out
+                      print('Validated',run+1,i,next(l for l in out.splitlines() if 'completion_time_ms' in l))
+                  if os.name=='nt': continue
+                  requester=int(port)-15000
+                  log=(root/f'{requester}.txt').read_text()
+                  assert f'Timeout chunk={cid} peer=2 bitmap entry cleared' in log,log
+                  with (root/f'{requester}.csv').open() as f: events=list(csv.DictReader(f))
+                  req=[e for e in events if e['note'].startswith(f'chunk={cid}->peer=')]
+                  a=next(e for e in req if e['remote_port']=='15002')
+                  b=next(e for e in req if float(e['timestamp_s'])>float(a['timestamp_s']) and e['remote_port']!='15002' and int(e['flags'])&4)
+                  elapsed=1000*(float(b['timestamp_s'])-float(a['timestamp_s']))
+                  assert elapsed>=499
+                  with (root/f'{int(b["remote_port"])-15000 if b["remote_port"]!="5000" else 0}.csv').open() as f:
+                      matches=[e for e in csv.DictReader(f) if e['direction']=='TX' and e['msg_type']=='CHUNK_DATA' and e['remote_port']==port and e['note'] in (f'seed={cid}', f'chunk={cid}')]
+                  assert any(e['seq_num']==reply['seq_num'] and e['direction']=='RX' and e['remote_port']==b['remote_port'] and e['msg_type']=='CHUNK_DATA' for reply in matches for e in events)
+                  print('Recovery',run+1,'killed at',count,'chunk',cid,'client',requester,'replacement port',b['remote_port'],'retry ms',round(elapsed,3))
+          PY
+  archive:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: casp-linux-evidence
+          run-id: 51097267008
+          github-token: ${{ github.token }}
+          path: evidence
+      - run: |
+          cd evidence
+          python - <<'PY'
+          import csv, pathlib, statistics as st
+          root=pathlib.Path('fresh')
+          captures=list(root.glob('experiments/*/*/traffic.pcap'))
+          assert len(captures)==20 and all(p.stat().st_size>24 for p in captures)
+          for p in captures:
+              assert len(list(p.parent.glob('*.csv')))>=5
+          rows=list(csv.DictReader((root/'analysis/run_metrics.csv').open()))
+          with open('metric-ranges.csv','w',newline='') as out:
+              w=csv.writer(out)
+              w.writerow(['condition','metric','trials','min','median','max','sample_variance'])
+              for s in sorted(set(r['scenario'] for r in rows)):
+                  for k in ['completion_time_ms','p2p_transfer_ratio','duplicate_chunk_count','signaling_overhead_ratio','mean_rtt_per_peer_ms']:
+                      v=[float(r[k]) for r in rows if r['scenario']==s]
+                      assert len(v)==5
+                      w.writerow([s,k,5,min(v),st.median(v),max(v),st.variance(v)])
+          PY
+          cat metric-ranges.csv
+          echo 'Verified all 20 PCAP files and packet log sets.'
